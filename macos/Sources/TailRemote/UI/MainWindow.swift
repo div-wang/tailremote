@@ -239,12 +239,16 @@ final class HubViewController: NSViewController {
         directCard.onCopyLink = { [weak self] in self?.model.copyDirectURL() }
         directCard.onRotateToken = { [weak self] in self?.model.rotateDirectToken() }
         directCard.onCopyErrorForAI = { [weak self] in self?.model.copyTroubleshootingForAI(.direct) }
-        directCard.onSetPort = { [weak self] port, done in
+       directCard.onSetPort = { [weak self] port, done in
+           guard let self else { done(nil); return }
+           self.model.setDirectPort(port, completion: done)
+       }
+        directCard.onSetToken = { [weak self] token, done in
             guard let self else { done(nil); return }
-            self.model.setDirectPort(port, completion: done)
+            self.model.setDirectToken(token, completion: done)
         }
 
-        model.onChange = { [weak self] state in self?.render(state) }
+       model.onChange = { [weak self] state in self?.render(state) }
 
         let langObs = NotificationCenter.default.addObserver(forName: AppLanguage.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
