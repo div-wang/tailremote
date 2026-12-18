@@ -50,7 +50,20 @@ jobs:
       windows_signing: ${{ steps.v.outputs.windows_signing }}
       draft: ${{ steps.v.outputs.draft }}
       publish_cloudflare: ${{ steps.v.outputs.publish_cloudflare }}
+      has_macos_signing: ${{ steps.sigcheck.outputs.has }}
     steps:
+      - id: sigcheck
+        env:
+          HAS_CERT: ${{ secrets.MACOS_CERT_P12 }}
+          HAS_NOTARY: ${{ secrets.APPLE_ID }}
+        run: |
+          if [[ -n "$HAS_CERT" && -n "$HAS_NOTARY" ]]; then
+            echo "has=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::macOS signing/notarization secrets absent - building ad-hoc unsigned"
+          fi
+
       - id: v
         shell: bash
         env:
@@ -120,7 +133,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ needs.meta.outputs.version }}" macos/Packaging/Info.plist
 
       - name: Import Apple Developer ID certificate
-        if: ${{ secrets.MACOS_CERT_P12 != '' && secrets.MACOS_CERT_PASSWORD != '' }}
+        if: needs.meta.outputs.has_macos_signing == 'true'
         env:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -143,7 +156,7 @@ jobs:
           rm -f "$CERT_PATH"
 
       - name: Store Apple notarytool profile
-        if: ${{ secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_APP_PASSWORD != '' }}
+        if: needs.meta.outputs.has_macos_signing == 'true'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
