@@ -258,7 +258,9 @@ function startViewer() {
     const active = Boolean(document.fullscreenElement);
     syncFullscreenButton();
     refreshBadges();
-    if (active) navigator.keyboard?.lock?.(['Escape']).catch(() => {});
+    // Lock every capturable key (Win/Cmd/Meta, Alt+Tab, ...) so the remote
+    // desktop receives them; Safari/Firefox lack the API and skip gracefully.
+    if (active) navigator.keyboard?.lock?.().catch(() => {});
     else navigator.keyboard?.unlock?.();
   });
   const onViewportChange = () => {
