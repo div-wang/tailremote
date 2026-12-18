@@ -463,8 +463,18 @@ final class HubViewModel {
         }
     }
 
-    func setDirectPort(_ port: UInt16, completion: @escaping @MainActor (String?) -> Void) {
-        host.updateDirect(port: port) { [weak self] result in
+   func setDirectPort(_ port: UInt16, completion: @escaping @MainActor (String?) -> Void) {
+       host.updateDirect(port: port) { [weak self] result in
+           self?.refreshLocal()
+           switch result {
+           case .success: completion(nil)
+           case .failure(let error): completion(error.localizedDescription)
+           }
+       }
+   }
+
+    func setDirectToken(_ token: String, completion: @escaping @MainActor (String?) -> Void) {
+        host.updateDirect(customToken: token) { [weak self] result in
             self?.refreshLocal()
             switch result {
             case .success: completion(nil)
@@ -473,7 +483,7 @@ final class HubViewModel {
         }
     }
 
-    func copyDirectURL() {
+   func copyDirectURL() {
         guard let directShareURL else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(directShareURL, forType: .string)

@@ -62,39 +62,54 @@ final class HostController {
     }
 
     @inline(never)
-    private func buildNextDirectConfig(enabled: Bool?, port: UInt16?, rotateToken: Bool) throws -> DirectNetworkConfig {
-        var next = directConfig
-        if let enabled { next.enabled = enabled }
-        if let port {
-            guard port >= 1024, port != TSAccess.localPort, port != UInt16(TSAccess.remotePort) else {
-                throw PlatformError("Direct port must be between 1024 and 65535 (excluding 7443 and 17581).", status: 400)
-            }
-            next.port = port
+    static func isValidDirectToken(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 8, trimmed.count <= 128 else { return false }
+        return trimmed.allSatisfy { ch in
+            (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9") || ch == "-" || ch == "_"
         }
-        if rotateToken || (next.enabled && next.token.isEmpty) {
-            next.token = DirectNetworkConfig.generateToken()
-        }
-        return next
     }
 
-    func updateDirect(
-        enabled: Bool? = nil,
-        port: UInt16? = nil,
-        rotateToken: Bool = false,
-        completion: @escaping @MainActor (Result<DirectNetworkConfig, Error>) -> Void
-    ) {
-        if directUpdating {
-            directWaiters.append { [weak self] in
-                guard let self else {
-                    completion(.failure(PlatformError("Host unavailable.", status: 500)))
-                    return
-                }
-                self.runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, completion: completion)
+    private func buildNextDirectConfig(enabled: Bool?, port: UInt16?, rotateToken: Bool, customToken: String? = nil) throws -> DirectNetworkConfig {
+       var next = directConfig
+       if let enabled { next.enabled = enabled }
+       if let port {
+           guard port >= 1024, port != TSAccess.localPort, port != UInt16(TSAccess.remotePort) else {
+               throw PlatformError("Direct port must be between 1024 and 65535 (excluding 7443 and 17581).", status: 400)
+           }
+           next.port = port
+       }
+        if let customToken {
+            let trimmed = customToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard Self.isValidDirectToken(trimmed) else {
+                throw PlatformError("Invalid Direct Network token.", status: 400)
             }
-            return
-        }
-        directUpdating = true
-        runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, completion: completion)
+            next.token = trimmed
+        } else if rotateToken || (next.enabled && next.token.isEmpty) {
+           next.token = DirectNetworkConfig.generateToken()
+       }
+       return next
+   }
+
+   func updateDirect(
+       enabled: Bool? = nil,
+       port: UInt16? = nil,
+       rotateToken: Bool = false,
+        customToken: String? = nil,
+       completion: @escaping @MainActor (Result<DirectNetworkConfig, Error>) -> Void
+   ) {
+       if directUpdating {
+           directWaiters.append { [weak self] in
+               guard let self else {
+                   completion(.failure(PlatformError("Host unavailable.", status: 500)))
+                   return
+               }
+                self.runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, customToken: customToken, completion: completion)
+           }
+           return
+       }
+       directUpdating = true
+        runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, customToken: customToken, completion: completion)
     }
 
     private func finishDirectUpdate() {
@@ -106,15 +121,16 @@ final class HostController {
         }
     }
 
-    private func runUpdateDirect(
-        enabled: Bool?,
-        port: UInt16?,
-        rotateToken: Bool,
-        completion: @escaping @MainActor (Result<DirectNetworkConfig, Error>) -> Void
-    ) {
-        let next: DirectNetworkConfig
-        do {
-            next = try buildNextDirectConfig(enabled: enabled, port: port, rotateToken: rotateToken)
+   private func runUpdateDirect(
+       enabled: Bool?,
+       port: UInt16?,
+       rotateToken: Bool,
+        customToken: String? = nil,
+       completion: @escaping @MainActor (Result<DirectNetworkConfig, Error>) -> Void
+   ) {
+       let next: DirectNetworkConfig
+       do {
+            next = try buildNextDirectConfig(enabled: enabled, port: port, rotateToken: rotateToken, customToken: customToken)
         } catch {
             directError = error.localizedDescription
             finishDirectUpdate()
