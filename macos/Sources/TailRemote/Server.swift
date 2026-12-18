@@ -289,7 +289,15 @@ actor HostHTTPServer {
         // Direct Network listener is plain HTTP exposed directly on LAN/VPN; never trust
         // client-supplied X-Forwarded-Proto or X-Forwarded-For headers.
         let origin = "http://" + host
-        let peerIP = request.clientIP
+        // Gateway mode: a reverse proxy on loopback relays the viewer's real
+        // address via X-Forwarded-For. Trust it only when the proxy connection
+        // itself originates from loopback, so LAN clients cannot spoof it.
+        var peerIP = request.clientIP
+        if peerIP == "127.0.0.1" || peerIP == "::1" {
+            if let forwarded = request.headers["x-forwarded-for"]?.split(separator: ",").last {
+                peerIP = forwarded.trimmingCharacters(in: .whitespaces)
+            }
+        }
 
         // Short QR/link bootstrap: GET /T/<token> or /t/<token> sets HttpOnly cookie and redirects to /.
         if request.method == "GET",
