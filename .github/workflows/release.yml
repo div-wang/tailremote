@@ -96,9 +96,9 @@ jobs:
           echo "draft=${DRAFT}" >> "$GITHUB_OUTPUT"
           echo "publish_cloudflare=${PUBLISH_CF}" >> "$GITHUB_OUTPUT"
 
- build-macos:
-   needs: meta
-   runs-on: macos-26
+  build-macos:
+    needs: meta
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -119,9 +119,9 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ needs.meta.outputs.version }}" macos/Packaging/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ needs.meta.outputs.version }}" macos/Packaging/Info.plist
 
-     - name: Import Apple Developer ID certificate
+      - name: Import Apple Developer ID certificate
         if: ${{ secrets.MACOS_CERT_P12 != '' && secrets.MACOS_CERT_PASSWORD != '' }}
-       env:
+        env:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
           KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD || 'tailremote-ci-temp' }}
@@ -142,9 +142,9 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           rm -f "$CERT_PATH"
 
-     - name: Store Apple notarytool profile
+      - name: Store Apple notarytool profile
         if: ${{ secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_APP_PASSWORD != '' }}
-       env:
+        env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
@@ -188,7 +188,7 @@ jobs:
           TAILREMOTE_UI_TEST=1 ./macos/build.sh --release
           python3 tests/macos/ui_smoke_fuzz.py --app macos/.build/TailRemote.app
 
-      - name: Build and package macOS app (fork: ad-hoc, no notarization)
+      - name: "Build and package macOS app (fork: ad-hoc, no notarization)"
         run: |
           set -euo pipefail
           ./macos/build.sh --release
@@ -413,9 +413,9 @@ jobs:
           path: dist/tailremote-*.pkg.tar.zst
           if-no-files-found: error
 
- publish:
+  publish:
     if: ${{ !cancelled() && needs.build-macos.result == 'success' }}
-   needs: [meta, build-macos, build-windows, build-linux-arch]
+    needs: [meta, build-macos, build-windows, build-linux-arch]
     runs-on: ubuntu-latest
     permissions:
       contents: write
