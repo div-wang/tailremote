@@ -16,7 +16,7 @@ actor GatewayClient {
     private var nextID: UInt32 = 0
 
     private struct PendingBridgeRequest {
-        var meta: [String: Any]
+        var meta: [String: Any] = [:]
         var body = Data()
     }
 
@@ -135,17 +135,19 @@ actor GatewayClient {
         let ln = Int(readU32(data, 5))
         guard 9 + ln <= data.count else { return }
         let payload = data.subdata(in: 9..<(9 + ln))
-        guard var req = pending[id] else { return }
         switch ft {
         case 1:
             if let obj = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] {
+                var req = pending[id] ?? PendingBridgeRequest()
                 req.meta = obj
                 pending[id] = req
             }
         case 2:
+            var req = pending[id] ?? PendingBridgeRequest()
             req.body.append(payload)
             pending[id] = req
         case 3:
+            guard let req = pending[id] else { return }
             pending[id] = nil
             let metaSnapshot = req.meta
             let bodySnapshot = req.body
