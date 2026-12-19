@@ -119,6 +119,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 NSLog("TailRemote HTTP: %@", error.localizedDescription)
             }
         }
+        host.onGatewayConfigChanged = { [server] config, done in
+            guard let server else { done(nil); return }
+            Task {
+                await server.restartGateway(config: config)
+                await MainActor.run { done(nil) }
+            }
+        }
+        host.onGatewayConfigChanged = { [server] config, done in
+            guard let server else { done(nil); return }
+            Task {
+                await server.restartGateway(config: config)
+                await MainActor.run { done(nil) }
+            }
+        }
+        Task { [server] in
+            guard let server else { return }
+            await server.startGatewayIfConfigured()
+        }
         if !loginLaunch { showMainWindow(refreshPeers: false) }
         #if !TAILREMOTE_RELEASE_APP || TAILREMOTE_UI_TEST
         if uiTestMode {

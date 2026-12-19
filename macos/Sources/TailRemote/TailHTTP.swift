@@ -84,6 +84,23 @@ final class HTTPTransferPacer: @unchecked Sendable {
     }
 }
 
+protocol TailHTTPBodySource: Sendable {
+    func nextBodyChunk() async throws -> Data?
+}
+
+final class InMemoryBodySource: TailHTTPBodySource, @unchecked Sendable {
+    private let body: Data
+    private var sent = false
+    private let lock = NSLock()
+    init(body: Data) { self.body = body }
+    func nextBodyChunk() async throws -> Data? {
+        lock.lock(); defer { lock.unlock() }
+        if sent { return nil }
+        sent = true
+        return body.isEmpty ? nil : body
+    }
+}
+
 struct HTTPRequest: Sendable {
     let method: String
     let path: String
@@ -91,7 +108,7 @@ struct HTTPRequest: Sendable {
     let headers: [String: String]
     let clientIP: String
     let contentLength: Int?
-    fileprivate let connection: TailHTTPConnection
+    let connection: any TailHTTPBodySource
 
     func nextBodyChunk() async throws -> Data? {
         try await connection.nextBodyChunk()
@@ -110,6 +127,33 @@ struct HTTPRequest: Sendable {
 
 enum HTTPBodyError: Error {
     case payloadTooLarge
+}
+
+extension HTTPRequest {
+    /// Process-local request used by the gateway client (no socket involved).
+    static func makeInMemory(method: String, fullPath: String, headers: [String: String], clientIP: String, body: Data) -> HTTPRequest {
+        var path = fullPath
+        var query: [String: String] = [:]
+        if let qIdx = path.firstIndex(of: "?") {
+            let qs = path[path.index(after: qIdx)...]
+            path = String(path[..<qIdx])
+            for pair in qs.split(separator: "&") {
+                let kv = pair.split(separator: "=", maxSplits: 1)
+                let k = kv.first.map { String($0).removingPercentEncoding ?? String($0) } ?? ""
+                let v = kv.count > 1 ? String(kv[1]).removingPercentEncoding ?? String(kv[1]) : ""
+                if !k.isEmpty { query[k] = v }
+            }
+        }
+        return HTTPRequest(
+            method: method,
+            path: path,
+            query: query,
+            headers: headers,
+            clientIP: clientIP,
+            contentLength: body.count,
+            connection: InMemoryBodySource(body: body)
+        )
+    }
 }
 
 enum HTTPFileIO {
@@ -256,6 +300,8 @@ actor TailHTTPServer {
 }
 
 /// Each connection has one task and one pull consumer; buffered bytes survive request boundaries.
+extension TailHTTPConnection: TailHTTPBodySource {}
+
 final class TailHTTPConnection: @unchecked Sendable {
     private static let crlf = "\r\n".data(using: .utf8)!
     private static let headerEnd = "\r\n\r\n".data(using: .utf8)!
@@ -459,7 +505,7 @@ final class TailHTTPConnection: @unchecked Sendable {
             return value
         }
     }
-    fileprivate func nextBodyChunk() async throws -> Data? {
+    func nextBodyChunk() async throws -> Data? {
         do {
             if expectContinue {
                 expectContinue = false

@@ -32,6 +32,7 @@ final class HubViewController: NSViewController {
     let shareCard = HubTheme.makeCard(cornerRadius: 14, hasShadow: true)
     let tailscaleCard = TailscaleShareCard()
     let directCard = DirectShareCard()
+    let gatewayCard = GatewayCard()
 
     // Devices section
     private let devicesTitleLabel = HubTheme.makeLabel("", size: 12, weight: .semibold, color: .secondaryLabelColor)
@@ -151,7 +152,12 @@ final class HubViewController: NSViewController {
 
         // Share section
         permissionsBanner = PermissionsBanner { [weak self] kind in self?.model.requestPermission(kind) }
-        let shareCardContent = HubTheme.makeStack([tailscaleCard.view, directCard.view], orientation: .vertical, alignment: .width, spacing: 0)
+        let cardDivider = NSView()
+        cardDivider.translatesAutoresizingMaskIntoConstraints = false
+        let dividerLine = HubTheme.makeDivider(alpha: 0.45, leadingInset: 16)
+        cardDivider.addSubview(dividerLine)
+        dividerLine.pinEdges(to: cardDivider, horizontal: 0, vertical: 10)
+        let shareCardContent = HubTheme.makeStack([tailscaleCard.view, directCard.view, cardDivider, gatewayCard.view], orientation: .vertical, alignment: .width, spacing: 0)
         shareCard.addSubview(shareCardContent)
         shareCardContent.pinEdges(to: shareCard, inset: 16)
 
@@ -246,6 +252,12 @@ final class HubViewController: NSViewController {
         directCard.onSetToken = { [weak self] token, done in
             guard let self else { done(nil); return }
             self.model.setDirectToken(token, completion: done)
+        }
+
+        gatewayCard.onToggleEnabled = { [weak self] in self?.model.setGatewayEnabled($0) }
+        gatewayCard.onApplyConfig = { [weak self] url, token, enabled, done in
+            guard let self else { done(nil); return }
+            self.model.applyGatewayConfig(url: url, token: token, enabled: enabled, completion: done)
         }
 
        model.onChange = { [weak self] state in self?.render(state) }

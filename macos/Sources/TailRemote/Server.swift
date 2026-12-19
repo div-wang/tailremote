@@ -169,6 +169,43 @@ actor HostHTTPServer {
         }
     }
 
+    // MARK: - Gateway (self-hosted relay mode)
+
+    private var gatewayClient: GatewayClient?
+
+    /// Called once the listener is up; connects to the configured gateway if enabled.
+    func startGatewayIfConfigured() {
+        let cfg = GatewayConfig.load()
+        guard cfg.enabled, !cfg.url.isEmpty, !cfg.token.isEmpty else { return }
+        guard gatewayClient == nil else { return }
+        let client = GatewayClient(server: self, url: cfg.url, token: cfg.token, dialIP: cfg.dialIP)
+        gatewayClient = client
+        client.start()
+        NSLog("TailRemote gateway client started for %@", cfg.url)
+    }
+
+    /// Process-local entry point used by GatewayClient: builds an in-memory
+    /// request and runs it through the Direct handler (XFF-aware same-device
+    /// check applies via the caller-supplied headers).
+    func gatewayDirectCall(method: String, fullPath: String, headers: [String: String], clientIP: String, body: Data) async -> HostResponse {
+        let req = HTTPRequest.makeInMemory(method: method, fullPath: fullPath, headers: headers, clientIP: clientIP, body: body)
+        return await httpResponseDirect(to: req)
+    }
+
+    func restartGateway(config: GatewayConfig) {
+        gatewayClient?.stop()
+        gatewayClient = nil
+        try? GatewayConfig.save(config)
+        if config.enabled {
+            startGatewayIfConfigured()
+        }
+    }
+
+    func gatewayStatusText() -> String? {
+        guard gatewayClient != nil else { return nil }
+        return Gateway.isConnectedFlag() ? "connected" : "connecting"
+    }
+
     func stop() async {
         directGeneration &+= 1
         directConfig.enabled = false
@@ -177,6 +214,7 @@ actor HostHTTPServer {
     }
 
     func run() async throws {
+        Task { await self.startGatewayIfConfigured() } // concurrent: waits for listener readiness internally
         try await listener.run { request in await self.httpResponse(to: request) }
     }
 

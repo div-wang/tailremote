@@ -588,6 +588,8 @@ final class DirectShareCard: NSObject {
         tokenPill.hoverFill = (.labelColor, 0.06, 0.11)
         tokenPill.onClick = { [weak self] in self?.toggleTokenPopover() }
 
+        // (iconBadge.view is embedded into titleRow below, mirroring DirectShareCard)
+
        let titleRow = HubTheme.makeStack([titleLabel, portPill], orientation: .horizontal, alignment: .centerY, spacing: 6)
         titleRow.addArrangedSubview(tokenPill)
        subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -787,5 +789,277 @@ final class DirectShareCard: NSObject {
 
     func closePortPopover() {
         portPopover?.close()
+    }
+}
+
+// MARK: - Gateway Card (代理网络)
+
+@MainActor
+final class GatewayCard: NSObject {
+    let view = NSView()
+    var onToggleEnabled: ((Bool) -> Void)?
+    var onApplyConfig: ((String, String, Bool, @escaping @MainActor (String?) -> Void) -> Void)?
+
+    private let iconBadge = IconBadge(
+        size: 40,
+        cornerRadius: 11,
+        symbol: "antenna.radiowaves.left.and.right",
+        symbolSize: 18,
+        symbolWeight: .medium,
+        tone: .accent
+    )
+    private let titleLabel = HubTheme.makeLabel("代理网络", size: 15, weight: .semibold)
+    let enableSwitch = NSSwitch()
+    private let urlLabel = HubTheme.makeLabel("url", size: 12, weight: .medium, color: .secondaryLabelColor)
+    private let urlField = NSTextField()
+    private let tokenLabel = HubTheme.makeLabel("token", size: 12, weight: .medium, color: .secondaryLabelColor)
+    private let tokenField = NSTextField()
+    private let applyButton = ModernButton(variant: .primary, compact: true, title: "应用")
+    private let statusLabel = HubTheme.makeLabel("", size: 12, color: .secondaryLabelColor)
+    private var isApplying = false
+
+    override init() {
+        super.init()
+        view.translatesAutoresizingMaskIntoConstraints = false
+
+        iconBadge.view.translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        enableSwitch.controlSize = .small
+        enableSwitch.translatesAutoresizingMaskIntoConstraints = false
+        enableSwitch.target = self
+        enableSwitch.action = #selector(switchToggled(_:))
+        urlLabel.translatesAutoresizingMaskIntoConstraints = false
+        urlField.translatesAutoresizingMaskIntoConstraints = false
+        urlField.bezelStyle = .roundedBezel
+        urlField.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        urlField.placeholderString = "wss://your-gateway.example.com"
+        tokenLabel.translatesAutoresizingMaskIntoConstraints = false
+        tokenField.translatesAutoresizingMaskIntoConstraints = false
+        tokenField.bezelStyle = .roundedBezel
+        tokenField.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        tokenField.placeholderString = "gateway access token"
+        applyButton.onClick = { [weak self] in self?.applyTapped() }
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        view.addSubview(iconBadge.view)
+        view.addSubview(titleLabel)
+        view.addSubview(enableSwitch)
+        view.addSubview(urlLabel)
+        view.addSubview(urlField)
+        view.addSubview(tokenLabel)
+        view.addSubview(tokenField)
+        view.addSubview(applyButton)
+        view.addSubview(statusLabel)
+
+        NSLayoutConstraint.activate([
+            iconBadge.view.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            iconBadge.view.topAnchor.constraint(equalTo: view.topAnchor, constant: 14),
+            iconBadge.view.widthAnchor.constraint(equalToConstant: 40),
+            iconBadge.view.heightAnchor.constraint(equalToConstant: 40),
+            titleLabel.leadingAnchor.constraint(equalTo: iconBadge.view.trailingAnchor, constant: 12),
+            titleLabel.centerYAnchor.constraint(equalTo: iconBadge.view.centerYAnchor),
+            enableSwitch.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            enableSwitch.centerYAnchor.constraint(equalTo: iconBadge.view.centerYAnchor),
+            urlLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
+            urlLabel.widthAnchor.constraint(equalToConstant: 40),
+            urlLabel.centerYAnchor.constraint(equalTo: urlField.centerYAnchor),
+            urlField.leadingAnchor.constraint(equalTo: urlLabel.trailingAnchor, constant: 8),
+            urlField.topAnchor.constraint(equalTo: iconBadge.view.bottomAnchor, constant: 12),
+            urlField.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            urlField.heightAnchor.constraint(equalToConstant: 24),
+            tokenLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
+            tokenLabel.widthAnchor.constraint(equalToConstant: 40),
+            tokenLabel.centerYAnchor.constraint(equalTo: tokenField.centerYAnchor),
+            tokenField.leadingAnchor.constraint(equalTo: urlLabel.trailingAnchor, constant: 8),
+            tokenField.topAnchor.constraint(equalTo: urlField.bottomAnchor, constant: 10),
+            tokenField.trailingAnchor.constraint(equalTo: applyButton.leadingAnchor, constant: -8),
+            tokenField.heightAnchor.constraint(equalToConstant: 24),
+            applyButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            applyButton.centerYAnchor.constraint(equalTo: tokenField.centerYAnchor),
+            statusLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
+            statusLabel.topAnchor.constraint(equalTo: tokenField.bottomAnchor, constant: 10),
+            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -16),
+            statusLabel.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12),
+        ])
+        let cfg = GatewayConfig.load()
+        urlField.stringValue = cfg.url
+        tokenField.stringValue = cfg.token
+        enableSwitch.state = cfg.enabled ? NSControl.StateValue.on : .off
+    }
+
+    required convenience init?(coder: NSCoder) { fatalError() }
+
+    @objc private func switchToggled(_ sender: NSSwitch) {
+        onToggleEnabled?(sender.state == .on)
+    }
+
+    @objc private func applyTapped() {
+        guard !isApplying else { return }
+        let url = urlField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let token = tokenField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard url.hasPrefix("ws://") || url.hasPrefix("wss://") else {
+            setStatus("URL 必须以 ws:// 或 wss:// 开头", error: true)
+            return
+        }
+        guard token.count >= 8 else {
+            setStatus("token 至少 8 个字符", error: true)
+            return
+        }
+        isApplying = true
+        setStatus("应用中…", error: false)
+        onApplyConfig?(url, token, enableSwitch.state == .on) { [weak self] err in
+            guard let self else { return }
+            self.isApplying = false
+            if let err {
+                self.setStatus(err, error: true)
+            } else {
+                self.setStatus("已保存并重连", error: false)
+            }
+        }
+    }
+
+    private func setStatus(_ text: String, error: Bool) {
+        statusLabel.stringValue = text
+        statusLabel.textColor = error ? .systemOrange : .secondaryLabelColor
+    }
+
+    func update(state: HubState, lang: AppLanguage) {
+        enableSwitch.state = state.gatewayEnabled ? NSControl.StateValue.on : .off
+        if urlField.currentEditor == nil { urlField.stringValue = state.gatewayURL }
+        if tokenField.currentEditor == nil { tokenField.stringValue = state.gatewayToken }
+        if state.gatewayConnected {
+            statusLabel.stringValue = "已连接 · " + state.gatewayURL
+            statusLabel.textColor = .systemGreen
+        } else if state.gatewayEnabled {
+            statusLabel.stringValue = "连接中…"
+            statusLabel.textColor = .systemOrange
+        } else {
+            statusLabel.stringValue = "已停用"
+            statusLabel.textColor = .secondaryLabelColor
+        }
+    }
+}
+
+
+// MARK: - Gateway Editor Popover
+
+@MainActor
+final class GatewayEditorViewController: NSViewController {
+    private let initialURL: String
+    private let initialToken: String
+    private let enabled: Bool
+    private let onApply: (String, String, Bool, @escaping @MainActor (String?) -> Void) -> Void
+    private let onDismiss: () -> Void
+
+    private let titleLabel = HubTheme.makeLabel("", size: 12.5, weight: .semibold)
+    private let urlLabel = HubTheme.makeLabel("", size: 11, color: .secondaryLabelColor)
+    private let urlField = NSTextField()
+    private let tokenLabel = HubTheme.makeLabel("", size: 11, color: .secondaryLabelColor)
+    private let tokenField = NSTextField()
+    private let applyButton = ModernButton(variant: .primary, compact: true)
+    private let footnoteLabel = HubTheme.makeLabel("", size: 11, color: .secondaryLabelColor, singleLine: false)
+    private var isApplying = false
+    private var applyGen: UInt64 = 0
+
+    init(
+        initialURL: String,
+        initialToken: String,
+        enabled: Bool,
+        onApply: @escaping (String, String, Bool, @escaping @MainActor (String?) -> Void) -> Void,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.initialURL = initialURL
+        self.initialToken = initialToken
+        self.enabled = enabled
+        self.onApply = onApply
+        self.onDismiss = onDismiss
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required convenience init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let lang = AppLanguage.shared
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.stringValue = lang.t("gateway.editorTitle")
+
+        urlLabel.stringValue = lang.t("gateway.urlField")
+        urlLabel.translatesAutoresizingMaskIntoConstraints = false
+        urlField.translatesAutoresizingMaskIntoConstraints = false
+        urlField.bezelStyle = .roundedBezel
+        urlField.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        urlField.placeholderString = lang.t("gateway.urlHint")
+        urlField.stringValue = initialURL
+
+        tokenLabel.stringValue = lang.t("gateway.tokenField")
+        tokenLabel.translatesAutoresizingMaskIntoConstraints = false
+        tokenField.translatesAutoresizingMaskIntoConstraints = false
+        tokenField.bezelStyle = .roundedBezel
+        tokenField.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        tokenField.placeholderString = lang.t("gateway.tokenHint")
+        tokenField.stringValue = initialToken
+
+        applyButton.configure(title: lang.t("gateway.apply"))
+        applyButton.onClick = { [weak self] in self?.submit() }
+
+        let urlRow = HubTheme.makeStack([urlField, applyButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        urlRow.translatesAutoresizingMaskIntoConstraints = false
+        urlField.pinSize(width: 220)
+
+        tokenField.translatesAutoresizingMaskIntoConstraints = false
+        tokenField.pinSize(width: 220)
+
+        footnoteLabel.stringValue = lang.t("gateway.footnote")
+        footnoteLabel.preferredMaxLayoutWidth = 240
+        footnoteLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let stack = HubTheme.makeStack(
+            [titleLabel, urlLabel, urlRow, tokenLabel, tokenField, footnoteLabel],
+            orientation: .vertical, alignment: .leading, spacing: 8
+        )
+        container.addSubview(stack)
+        container.pinSize(width: 280)
+        stack.pinEdges(to: container, inset: 14)
+
+        self.view = container
+    }
+
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
+        applyGen &+= 1
+    }
+
+    func setError(_ message: String?) {
+        if let message {
+            footnoteLabel.stringValue = message
+            footnoteLabel.textColor = .systemOrange
+        } else {
+            footnoteLabel.stringValue = AppLanguage.shared.t("gateway.footnote")
+            footnoteLabel.textColor = .secondaryLabelColor
+        }
+    }
+
+    private func submit() {
+        guard !isApplying else { return }
+        let url = urlField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let token = tokenField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        isApplying = true
+        applyButton.isEnabled = false
+        applyGen &+= 1
+        let gen = applyGen
+        onApply(url, token, enabled) { [weak self] err in
+            guard let self else { return }
+            self.isApplying = false
+            self.applyButton.isEnabled = true
+            guard self.applyGen == gen, self.isViewLoaded, self.view.window != nil else { return }
+            if let err {
+                self.setError(err)
+            } else {
+                self.setError(nil)
+                self.onDismiss()
+            }
+        }
     }
 }

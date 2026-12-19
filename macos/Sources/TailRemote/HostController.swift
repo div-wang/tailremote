@@ -22,6 +22,7 @@ final class HostController {
     }
     private var deviceName: String { Host.current().localizedName ?? "Mac" }
     var access: TSAccess?
+    var onGatewayConfigChanged: ((GatewayConfig, @escaping @MainActor (String?) -> Void) -> Void)?
     var networkError: String?
     var displayError: String?
     var directConfig: DirectNetworkConfig = SettingsStore.loadDirectNetwork()
@@ -437,7 +438,7 @@ final class HostController {
                 hostIPs: hostIPs, viewer: viewer, direct: req.direct,
                 switchDirection: parsed.switchDirection, trace: parsed.trace
             )
-            return ["sessionID": result.sessionID, "sdp": result.sdp]
+            return ["sessionID": result.sessionID, "sdp": Gateway.relaySDP(result.sdp)]
         } catch {
             media.lastSessionError = error.localizedDescription
             throw error
@@ -458,7 +459,7 @@ final class HostController {
             guard let answer = try await media.enableAudio(sessionID: sessionID, sdp: sdp) else {
                 throw PlatformError("Session closed.", status: 404)
             }
-            return ["sdp": answer]
+            return ["sdp": Gateway.relaySDP(answer)]
         } else if action == "stream" || action == "display" {
             let targetDisplay: CGDirectDisplayID?
             if action == "display" {

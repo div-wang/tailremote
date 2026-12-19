@@ -32,6 +32,11 @@ struct HubState: Equatable {
     let selectedDirectAddress: String
     let directError: String?
     let directCopied: Bool
+    let gatewayEnabled: Bool
+    let gatewayURL: String
+    let gatewayConnected: Bool
+    let gatewayError: String?
+    let gatewayToken: String
     let shareTab: HubViewModel.ShareTab
     let aiCopiedTarget: AICopyTarget?
     let updaterState: AppUpdater.State
@@ -42,6 +47,11 @@ struct HubState: Equatable {
         let ip = directInterfaces.first(where: { $0.address == selectedDirectAddress })?.address
             ?? directInterfaces.first?.address
         guard let ip else { return nil }
+        let gcfg = GatewayConfig.load()
+        if gcfg.enabled, let gHost = gcfg.host, !gHost.isEmpty, !directToken.isEmpty {
+            let scheme = gcfg.url.hasPrefix("wss") ? "https" : "http"
+            return scheme + "://" + gHost + "/?token=" + directToken
+        }
         return DirectNetwork.shareURL(ip: ip, port: directPort, token: directToken)
     }
 
@@ -50,6 +60,11 @@ struct HubState: Equatable {
         let ip = directInterfaces.first(where: { $0.address == selectedDirectAddress })?.address
             ?? directInterfaces.first?.address
         guard let ip else { return nil }
+        let gcfg = GatewayConfig.load()
+        if gcfg.enabled, let gHost = gcfg.host, !gHost.isEmpty, !directToken.isEmpty {
+            let scheme = gcfg.url.hasPrefix("wss") ? "https" : "http"
+            return scheme + "://" + gHost + "/?token=" + directToken
+        }
         return DirectNetwork.qrURL(ip: ip, port: directPort, token: directToken)
     }
 }
@@ -176,6 +191,11 @@ final class HubViewModel {
         let ip = directInterfaces.first(where: { $0.address == selectedDirectAddress })?.address
             ?? directInterfaces.first?.address
         guard let ip else { return nil }
+        let gcfg = GatewayConfig.load()
+        if gcfg.enabled, let gHost = gcfg.host, !gHost.isEmpty, !directToken.isEmpty {
+            let scheme = gcfg.url.hasPrefix("wss") ? "https" : "http"
+            return scheme + "://" + gHost + "/?token=" + directToken
+        }
         return DirectNetwork.shareURL(ip: ip, port: directPort, token: directToken)
     }
 
@@ -184,6 +204,11 @@ final class HubViewModel {
         let ip = directInterfaces.first(where: { $0.address == selectedDirectAddress })?.address
             ?? directInterfaces.first?.address
         guard let ip else { return nil }
+        let gcfg = GatewayConfig.load()
+        if gcfg.enabled, let gHost = gcfg.host, !gHost.isEmpty, !directToken.isEmpty {
+            let scheme = gcfg.url.hasPrefix("wss") ? "https" : "http"
+            return scheme + "://" + gHost + "/?token=" + directToken
+        }
         return DirectNetwork.qrURL(ip: ip, port: directPort, token: directToken)
     }
 
@@ -243,6 +268,11 @@ final class HubViewModel {
             selectedDirectAddress: selectedDirectAddress,
             directError: directError,
             directCopied: directCopied,
+            gatewayEnabled: GatewayConfig.load().enabled,
+            gatewayURL: GatewayConfig.load().url,
+            gatewayConnected: Gateway.isConnectedFlag(),
+            gatewayError: nil,
+            gatewayToken: GatewayConfig.load().token,
             shareTab: shareTab,
             aiCopiedTarget: aiCopiedTarget,
             updaterState: updater.state,
@@ -480,6 +510,25 @@ final class HubViewModel {
             case .success: completion(nil)
             case .failure(let error): completion(error.localizedDescription)
             }
+        }
+    }
+
+    func setGatewayEnabled(_ enabled: Bool) {
+        var cfg = GatewayConfig.load()
+        cfg.enabled = enabled
+        host.onGatewayConfigChanged?(cfg) { [weak self] _ in
+            self?.refreshLocal()
+        }
+    }
+
+    func applyGatewayConfig(url: String, token: String, enabled: Bool, completion: @escaping @MainActor (String?) -> Void) {
+        var cfg = GatewayConfig.load()
+        cfg.enabled = enabled
+        cfg.url = url
+        cfg.token = token
+        host.onGatewayConfigChanged?(cfg) { [weak self] error in
+            self?.refreshLocal()
+            completion(error)
         }
     }
 
