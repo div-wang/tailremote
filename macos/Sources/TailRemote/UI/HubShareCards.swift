@@ -671,7 +671,8 @@ final class DirectShareCard: NSObject {
         rotateButton.onClick = { [weak self] in self?.onRotateToken?() }
 
         let buttonRow = HubTheme.makeStack([copyButton, rotateButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
-        let leftControls = HubTheme.makeStack([noInterfaceLabel, interfacePicker, tokenBox, buttonRow], orientation: .vertical, alignment: .width, spacing: 12)
+        let pickerRow = HubTheme.makeStack([interfacePicker, tokenBox], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        let leftControls = HubTheme.makeStack([noInterfaceLabel, pickerRow, buttonRow], orientation: .vertical, alignment: .width, spacing: 12)
         leftControls.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         let bodyRow = HubTheme.makeStack([leftControls, HubTheme.makeSpacer(minWidth: 8, priority: .init(1)), qrBadge.view], orientation: .horizontal, alignment: .centerY, spacing: 14)
 
@@ -817,15 +818,15 @@ final class GatewayCard: NSObject {
         tone: .accent
     )
     private let titleLabel = HubTheme.makeLabel("代理网络", size: 15, weight: .semibold)
+    private let headerPill = HubActionControl()
     private let enableSwitch = NSSwitch()
-    private let urlLabel = HubTheme.makeLabel("url", size: 12, color: .secondaryLabelColor)
     private let urlField = NSTextField()
     private let urlBox = HubActionControl()
-    private let tokenLabel = HubTheme.makeLabel("token", size: 12, color: .secondaryLabelColor)
     private let tokenField = NSTextField()
     private let tokenBox = HubActionControl()
     private let applyButton = ModernButton(variant: .primary, compact: true, title: "应用")
     private let statusLabel = HubTheme.makeLabel("", size: 12, color: .secondaryLabelColor)
+    private let fieldsStack = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 8)
     private var isApplying = false
 
     override init() {
@@ -837,13 +838,17 @@ final class GatewayCard: NSObject {
         enableSwitch.target = self
         enableSwitch.action = #selector(switchToggled(_:))
 
-        for label in [urlLabel, tokenLabel] {
-            label.translatesAutoresizingMaskIntoConstraints = false
-            label.setContentHuggingPriority(.required, for: .horizontal)
-            label.widthAnchor.constraint(equalToConstant: 40).isActive = true
-        }
+        headerPill.wantsLayer = true
+        headerPill.translatesAutoresizingMaskIntoConstraints = false
+        headerPill.customAccessibilityLabel = "展开或收起代理网络设置"
+        headerPill.onClick = { [weak self] in self?.toggleFields() }
+        let headerInner = HubTheme.makeStack([iconBadge.view, titleLabel, HubTheme.makeSpacer(minWidth: 8)], orientation: .horizontal, alignment: .centerY, spacing: 12)
+        headerPill.addSubview(headerInner)
+        headerInner.pinEdges(to: headerPill, horizontal: 0, vertical: 4)
 
-        configureField(urlField, placeholder: "wss://gateway.example.com:80")
+        let topRow = HubTheme.makeStack([headerPill, enableSwitch], orientation: .horizontal, alignment: .centerY, spacing: 12)
+
+        configureField(urlField, placeholder: "ws://gateway.example.com:80")
         styleBox(urlBox)
         urlBox.addSubview(urlField)
         urlField.pinEdges(to: urlBox, horizontal: 10, vertical: 8)
@@ -857,10 +862,13 @@ final class GatewayCard: NSObject {
 
         applyButton.onClick = { [weak self] in self?.applyTapped() }
 
-        let urlRow = HubTheme.makeStack([urlLabel, urlBox], orientation: .horizontal, alignment: .centerY, spacing: 8)
-        let tokenRow = HubTheme.makeStack([tokenLabel, tokenBox, applyButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
-        let fieldsStack = HubTheme.makeStack([urlRow, tokenRow], orientation: .vertical, alignment: .width, spacing: 8)
-        let topRow = HubTheme.makeStack([iconBadge.view, titleLabel, HubTheme.makeSpacer(minWidth: 8), enableSwitch], orientation: .horizontal, alignment: .centerY, spacing: 12)
+        fieldsStack.addArrangedSubview(urlBox)
+        let tokenRow = HubTheme.makeStack([tokenBox], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        fieldsStack.addArrangedSubview(tokenRow)
+        let buttonRow = HubTheme.makeStack([applyButton, HubTheme.makeSpacer(minWidth: 8, priority: .init(1))], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        fieldsStack.addArrangedSubview(buttonRow)
+        fieldsStack.isHidden = true
+
         let rootStack = HubTheme.makeStack([topRow, fieldsStack, statusLabel], orientation: .vertical, alignment: .width, spacing: 12)
         view.addSubview(rootStack)
         rootStack.pinEdges(to: view)
@@ -869,6 +877,10 @@ final class GatewayCard: NSObject {
         urlField.stringValue = cfg.url
         tokenField.stringValue = cfg.token
         enableSwitch.state = cfg.enabled ? NSControl.StateValue.on : .off
+    }
+
+    private func toggleFields() {
+        fieldsStack.isHidden.toggle()
     }
 
     private func configureField(_ field: NSTextField, placeholder: String) {
