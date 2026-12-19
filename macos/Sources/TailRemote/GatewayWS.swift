@@ -150,13 +150,13 @@ final class GatewayWSConnection {
                 assembled = fragments + f.payload
                 fragments = []
             }
-            DispatchQueue.main.async { self.onMessage?(Data(assembled)) }
+            self.onMessage?(Data(assembled))
         case 0x0: // continuation
             fragments.append(contentsOf: f.payload)
             if f.fin {
                 let data = Data(fragments)
                 fragments = []
-                DispatchQueue.main.async { self.onMessage?(data) }
+                self.onMessage?(data)
             }
         case 0x9: // ping
             sendRaw(opcode: 0xA, payload: f.payload, fin: true)

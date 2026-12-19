@@ -326,7 +326,8 @@ actor HostHTTPServer {
 
         // Direct Network listener is plain HTTP exposed directly on LAN/VPN; never trust
         // client-supplied X-Forwarded-Proto or X-Forwarded-For headers.
-        let origin = "http://" + host
+        // Gateway mode: trgate overwrites x-forwarded-proto itself, so trust it there.
+        let origin = (headers["x-forwarded-proto"] ?? "http") + "://" + host
         // Gateway mode: a reverse proxy on loopback relays the viewer's real
         // address via X-Forwarded-For. Trust it only when the proxy connection
         // itself originates from loopback, so LAN clients cannot spoof it.

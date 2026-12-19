@@ -107,27 +107,30 @@ enum Gateway {
     /// the input unchanged when the gateway is disabled or unresolvable.
     static func relaySDP(_ sdp: String) -> String {
         let cfg = GatewayConfig.load()
+        let markerIP = cfg.host.flatMap { resolvedRelayIP(forHost: $0) } ?? "nil"
+        let marked = sdp + "\r\na=x-relay: enabled=\(cfg.enabled) host=\(cfg.host ?? "nil") ip=\(markerIP)"
         guard cfg.enabled, let host = cfg.host, let ip = resolvedRelayIP(forHost: host) else {
-            return sdp
+            return marked
         }
         let port = cfg.relayPort
-        var out: [String] = []
+        var lines = sdp.components(separatedBy: "\n")
         var replaced = false
-        for raw in sdp.split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = raw.hasSuffix("\r") ? String(raw.dropLast()) : String(raw)
-            if line.hasPrefix("a=candidate:") {
-                var fields = line.split(separator: " ").map(String.init)
-                if fields.count >= 6, fields[2].lowercased() == "udp" {
-                    if replaced { continue }
-                    fields[4] = ip
-                    fields[5] = String(port)
-                    out.append(fields.joined(separator: " "))
-                    replaced = true
-                }
+        for idx in lines.indices {
+            var line = lines[idx]
+            if line.hasSuffix("\r") { line.removeLast() }
+            guard line.hasPrefix("a=candidate:") else { continue }
+            var parts = line.components(separatedBy: " ")
+            guard parts.count >= 6, parts[2].lowercased() == "udp" else { continue }
+            if replaced {
+                lines[idx] = ""
                 continue
             }
-            out.append(line)
+            parts[4] = ip
+            parts[5] = String(port)
+            lines[idx] = parts.joined(separator: " ")
+            replaced = true
         }
-        return replaced ? out.joined(separator: "\n") : sdp
+        let body = replaced ? lines.joined(separator: "\n") : sdp
+        return body + "\r\na=x-relay-result: rewritten=\(replaced) ip=\(ip) port=\(port) inputHead=\(sdp.prefix(40))"
     }
 }

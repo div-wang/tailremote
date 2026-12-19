@@ -14,6 +14,8 @@ actor GatewayClient {
     private var stopped = false
     private var pending: [UInt32: PendingBridgeRequest] = [:]
     private var nextID: UInt32 = 0
+    private let inboundStream: AsyncStream<Data>
+    private let inboundContinuation: AsyncStream<Data>.Continuation
 
     private struct PendingBridgeRequest {
         var meta: [String: Any] = [:]
@@ -25,9 +27,19 @@ actor GatewayClient {
         self.url = url
         self.token = token
         self.dialIP = dialIP
+        let (stream, cont) = AsyncStream.makeStream(of: Data.self)
+        self.inboundStream = stream
+        self.inboundContinuation = cont
     }
 
     nonisolated func start() {
+        let stream = inboundStream
+        Task { [weak self] in
+            for await data in stream {
+                guard let self else { break }
+                await self.handleMessage(data)
+            }
+        }
         Task { await self.run() }
     }
 
@@ -83,9 +95,8 @@ actor GatewayClient {
                 guard let self else { return }
                 Task { await self.sendAuth() }
             },
-            onMessage: { [weak self] data in
-                guard let self else { return }
-                Task { await self.handleMessage(data) }
+            onMessage: { [inboundContinuation] data in
+                inboundContinuation.yield(data)
             },
             onClose: { [weak self] error in
                 guard let self else { return }
