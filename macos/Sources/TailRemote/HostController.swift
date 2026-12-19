@@ -431,7 +431,7 @@ final class HostController {
                 viewer = link.viewer
             }
             let result = try await media.answer(
-                sdp: parsed.sdp, displayID: parsed.display, fps: parsed.fps,
+                sdp: Gateway.relaySDP(parsed.sdp), displayID: parsed.display, fps: parsed.fps,
                 maxBitrateMbps: parsed.maxBitrateMbps, showCursor: parsed.showCursor,
                 codec: parsed.codec, preferredCodec: parsed.preferredCodec, hevcLevel: parsed.hevcLevel,
                 maxCaptureSize: parsed.maxCaptureSize, audio: parsed.audio,
@@ -456,7 +456,7 @@ final class HostController {
             guard let sdp = body["sdp"] as? String else {
                 throw PlatformError("Invalid audio offer.", status: 400)
             }
-            guard let answer = try await media.enableAudio(sessionID: sessionID, sdp: sdp) else {
+            guard let answer = try await media.enableAudio(sessionID: sessionID, sdp: Gateway.relaySDP(sdp)) else {
                 throw PlatformError("Session closed.", status: 404)
             }
             return ["sdp": Gateway.relaySDP(answer)]

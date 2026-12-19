@@ -7,6 +7,7 @@ import Network
 final class GatewayWSConnection {
     private let connection: NWConnection
     private let queue = DispatchQueue(label: "gateway.ws")
+    private var pingTimer: DispatchSourceTimer?
     private var rxBuffer = Data()
     private var handshakeDone = false
     private var fragments: [UInt8] = []
@@ -41,9 +42,18 @@ final class GatewayWSConnection {
 
     func start() {
         connection.start(queue: queue)
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 20, repeating: 20)
+        timer.setEventHandler { [weak self] in
+            self?.sendRaw(opcode: 0x9, payload: [], fin: true)
+        }
+        timer.resume()
+        pingTimer = timer
     }
 
     func close() {
+        pingTimer?.cancel()
+        pingTimer = nil
         connection.cancel()
     }
 
@@ -71,6 +81,8 @@ final class GatewayWSConnection {
             if error == nil && !isComplete {
                 self.receiveLoop()
             } else {
+                self.pingTimer?.cancel()
+                self.pingTimer = nil
                 self.onClose?(error)
             }
         }
