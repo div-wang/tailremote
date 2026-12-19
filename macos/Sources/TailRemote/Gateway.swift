@@ -107,10 +107,8 @@ enum Gateway {
     /// the input unchanged when the gateway is disabled or unresolvable.
     static func relaySDP(_ sdp: String) -> String {
         let cfg = GatewayConfig.load()
-        let markerIP = cfg.host.flatMap { resolvedRelayIP(forHost: $0) } ?? "nil"
-        let marked = sdp + "\r\na=x-relay: enabled=\(cfg.enabled) host=\(cfg.host ?? "nil") ip=\(markerIP)"
         guard cfg.enabled, let host = cfg.host, let ip = resolvedRelayIP(forHost: host) else {
-            return marked
+            return sdp
         }
         let port = cfg.relayPort
         var lines = sdp.components(separatedBy: "\n")
@@ -131,6 +129,22 @@ enum Gateway {
             replaced = true
         }
         let body = replaced ? lines.joined(separator: "\n") : sdp
-        return body + "\r\na=x-relay-result: rewritten=\(replaced) ip=\(ip) port=\(port) inputHead=\(sdp.prefix(40))"
+        return body
+    }
+
+    private static let ufragLock = NSLock()
+    private static var ufragHandler: ((String) -> Void)?
+
+    static func setViewerUfragHandler(_ handler: ((String) -> Void)?) {
+        ufragLock.lock()
+        defer { ufragLock.unlock() }
+        ufragHandler = handler
+    }
+
+    static func announceViewerUfrag(_ ufrag: String) {
+        ufragLock.lock()
+        let handler = ufragHandler
+        ufragLock.unlock()
+        handler?(ufrag)
     }
 }

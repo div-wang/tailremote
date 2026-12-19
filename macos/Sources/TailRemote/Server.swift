@@ -173,8 +173,15 @@ actor HostHTTPServer {
 
     private var gatewayClient: GatewayClient?
 
+    private func wireViewerUfragHandler() {
+        Gateway.setViewerUfragHandler { [weak self] ufrag in
+            Task { await self?.announceViewerUfrag(ufrag) }
+        }
+    }
+
     /// Called once the listener is up; connects to the configured gateway if enabled.
     func startGatewayIfConfigured() {
+        wireViewerUfragHandler()
         let cfg = GatewayConfig.load()
         guard cfg.enabled, !cfg.url.isEmpty, !cfg.token.isEmpty else { return }
         guard gatewayClient == nil else { return }
@@ -204,6 +211,10 @@ actor HostHTTPServer {
     func gatewayStatusText() -> String? {
         guard gatewayClient != nil else { return nil }
         return Gateway.isConnectedFlag() ? "connected" : "connecting"
+    }
+
+    func announceViewerUfrag(_ ufrag: String) {
+        Task { await gatewayClient?.announceViewerUfrag(ufrag) }
     }
 
     func stop() async {

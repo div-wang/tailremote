@@ -430,6 +430,11 @@ final class HostController {
                 hostIPs = link.hostIPs
                 viewer = link.viewer
             }
+            let viewerUfrag = parsed.sdp
+                .components(separatedBy: .newlines)
+                .first(where: { $0.hasPrefix("a=ice-ufrag:") })?
+                .dropFirst("a=ice-ufrag:".count)
+                .trimmingCharacters(in: .whitespaces)
             let result = try await media.answer(
                 sdp: Gateway.relaySDP(parsed.sdp), displayID: parsed.display, fps: parsed.fps,
                 maxBitrateMbps: parsed.maxBitrateMbps, showCursor: parsed.showCursor,
@@ -438,6 +443,9 @@ final class HostController {
                 hostIPs: hostIPs, viewer: viewer, direct: req.direct,
                 switchDirection: parsed.switchDirection, trace: parsed.trace
             )
+            if let viewerUfrag, !viewerUfrag.isEmpty {
+                Gateway.announceViewerUfrag(viewerUfrag)
+            }
             return ["sessionID": result.sessionID, "sdp": Gateway.relaySDP(result.sdp)]
         } catch {
             media.lastSessionError = error.localizedDescription

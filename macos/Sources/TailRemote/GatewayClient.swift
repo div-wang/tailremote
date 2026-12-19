@@ -191,6 +191,12 @@ actor GatewayClient {
         }
     }
 
+    func announceViewerUfrag(_ ufrag: String) {
+        let payload = try? JSONSerialization.data(withJSONObject: ["viewerUfrag": ufrag])
+        guard let payload else { return }
+        sendFrame(id: 0, type: 7, payload: payload)
+    }
+
     private func sendResponse(id: UInt32, response: HostResponse) {
         var headerMap: [String: String] = [:]
         for (k, v) in response.headers { headerMap[k] = v }
