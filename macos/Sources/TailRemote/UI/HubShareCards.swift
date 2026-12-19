@@ -538,9 +538,8 @@ final class DirectShareCard: NSObject {
     private let titleLabel = HubTheme.makeLabel("", size: 15, weight: .semibold)
     let portPill = HubActionControl()
     private let portLabel = HubTheme.makeLabel("", size: 11, weight: .medium, monospaced: true, color: .secondaryLabelColor)
-    let tokenPill = HubActionControl()
-    private let tokenLabel = HubTheme.makeLabel("", size: 11, weight: .medium, monospaced: true, color: .secondaryLabelColor)
-    private var tokenPopover: NSPopover?
+    private let tokenBox = HubActionControl()
+    private let tokenField = NSTextField()
     var currentToken: String = ""
     private let subtitleLabel = HubTheme.makeLabel("", size: 12.5, color: .secondaryLabelColor)
     private let enableSwitch = NSSwitch()
@@ -577,21 +576,44 @@ final class DirectShareCard: NSObject {
         portPill.hoverFill = (.labelColor, 0.06, 0.11)
        portPill.onClick = { [weak self] in self?.togglePortPopover() }
 
-        tokenPill.wantsLayer = true
-        tokenPill.translatesAutoresizingMaskIntoConstraints = false
-        tokenPill.isPill = true
-        tokenPill.tracksHover = true
-        tokenPill.customAccessibilityLabel = AppLanguage.shared.t("direct.tokenTitle")
-        tokenPill.addSubview(tokenLabel)
-        tokenLabel.pinEdges(to: tokenPill, horizontal: 7, vertical: 2)
-        tokenPill.hoverLabel = tokenLabel
-        tokenPill.hoverFill = (.labelColor, 0.06, 0.11)
-        tokenPill.onClick = { [weak self] in self?.toggleTokenPopover() }
+        tokenBox.wantsLayer = true
+        tokenBox.translatesAutoresizingMaskIntoConstraints = false
+        tokenBox.layer?.cornerRadius = 8
+        tokenBox.layer?.cornerCurve = .continuous
+        tokenBox.layer?.borderWidth = 1
+        tokenBox.focusRingCornerRadius = 8
+        tokenBox.onAppearance = { ctrl, dark, hovering in
+            guard let layer = ctrl.layer else { return }
+            if dark {
+                layer.backgroundColor = NSColor.white.withAlphaComponent(hovering ? 0.11 : 0.07).cgColor
+                layer.borderColor = NSColor.white.withAlphaComponent(hovering ? 0.22 : 0.14).cgColor
+            } else {
+                let base = NSColor.controlBackgroundColor
+                let bg = hovering ? (base.blended(withFraction: 0.05, of: .labelColor) ?? base) : base
+                layer.backgroundColor = bg.cgColor
+                layer.borderColor = NSColor.labelColor.withAlphaComponent(hovering ? 0.18 : 0.11).cgColor
+            }
+            layer.shadowColor = NSColor.black.withAlphaComponent(0.04).cgColor
+            layer.shadowRadius = 2
+            layer.shadowOffset = CGSize(width: 0, height: -1)
+            layer.shadowOpacity = 1
+        }
+        tokenField.isBordered = false
+        tokenField.focusRingType = .none
+        tokenField.drawsBackground = false
+        tokenField.font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .medium)
+        tokenField.placeholderString = "token"
+        tokenField.translatesAutoresizingMaskIntoConstraints = false
+        tokenField.target = self
+        tokenField.action = #selector(tokenFieldAction(_:))
+        tokenBox.addSubview(tokenField)
+        tokenField.pinEdges(to: tokenBox, horizontal: 10, vertical: 8)
+        tokenBox.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        tokenBox.widthAnchor.constraint(lessThanOrEqualToConstant: 230).isActive = true
 
         // (iconBadge.view is embedded into titleRow below, mirroring DirectShareCard)
 
-       let titleRow = HubTheme.makeStack([titleLabel, portPill], orientation: .horizontal, alignment: .centerY, spacing: 6)
-        titleRow.addArrangedSubview(tokenPill)
+        let titleRow = HubTheme.makeStack([titleLabel, portPill], orientation: .horizontal, alignment: .centerY, spacing: 6)
        subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let headerTextStack = HubTheme.makeStack([titleRow, subtitleLabel], orientation: .vertical, alignment: .leading, spacing: 2)
@@ -649,7 +671,7 @@ final class DirectShareCard: NSObject {
         rotateButton.onClick = { [weak self] in self?.onRotateToken?() }
 
         let buttonRow = HubTheme.makeStack([copyButton, rotateButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
-        let leftControls = HubTheme.makeStack([noInterfaceLabel, interfacePicker, buttonRow], orientation: .vertical, alignment: .width, spacing: 12)
+        let leftControls = HubTheme.makeStack([noInterfaceLabel, interfacePicker, tokenBox, buttonRow], orientation: .vertical, alignment: .width, spacing: 12)
         leftControls.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         let bodyRow = HubTheme.makeStack([leftControls, HubTheme.makeSpacer(minWidth: 8, priority: .init(1)), qrBadge.view], orientation: .horizontal, alignment: .centerY, spacing: 14)
 
@@ -669,6 +691,9 @@ final class DirectShareCard: NSObject {
         titleLabel.stringValue = lang.t("direct.title")
         currentPort = state.directPort
         currentToken = state.directToken
+        if tokenField.currentEditor() == nil {
+            tokenField.stringValue = state.directToken
+        }
         portLabel.stringValue = ":\(state.directPort)"
         portPill.customAccessibilityLabel = "\(lang.t("direct.portTitle")) :\(state.directPort)"
         portPill.toolTip = lang.t("direct.portTooltip")
@@ -745,27 +770,10 @@ final class DirectShareCard: NSObject {
         onSelectAddress?(address)
     }
 
-    func toggleTokenPopover() {
-        if let popover = tokenPopover, popover.isShown {
-            popover.close()
-            return
-        }
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.contentViewController = TokenEditorViewController(
-            initialToken: currentToken,
-            onApplyToken: { [weak self] token, done in
-                guard let self, let handler = self.onSetToken else { done(nil); return }
-                handler(token, done)
-            },
-            onDismiss: { [weak popover] in popover?.close() }
-        )
-        popover.show(relativeTo: tokenPill.bounds, of: tokenPill, preferredEdge: .maxY)
-        tokenPopover = popover
-    }
-
-    func closeTokenPopover() {
-        tokenPopover?.close()
+    @objc private func tokenFieldAction(_ sender: NSTextField) {
+        let token = sender.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty, token != currentToken else { return }
+        onSetToken?(token) { _ in }
     }
 
     func togglePortPopover() {
@@ -792,7 +800,7 @@ final class DirectShareCard: NSObject {
     }
 }
 
-// MARK: - Gateway Card (代理网络)
+// MARK: - Gateway Card
 
 @MainActor
 final class GatewayCard: NSObject {
@@ -809,11 +817,13 @@ final class GatewayCard: NSObject {
         tone: .accent
     )
     private let titleLabel = HubTheme.makeLabel("代理网络", size: 15, weight: .semibold)
-    let enableSwitch = NSSwitch()
-    private let urlLabel = HubTheme.makeLabel("url", size: 12, weight: .medium, color: .secondaryLabelColor)
+    private let enableSwitch = NSSwitch()
+    private let urlLabel = HubTheme.makeLabel("url", size: 12, color: .secondaryLabelColor)
     private let urlField = NSTextField()
-    private let tokenLabel = HubTheme.makeLabel("token", size: 12, weight: .medium, color: .secondaryLabelColor)
+    private let urlBox = HubActionControl()
+    private let tokenLabel = HubTheme.makeLabel("token", size: 12, color: .secondaryLabelColor)
     private let tokenField = NSTextField()
+    private let tokenBox = HubActionControl()
     private let applyButton = ModernButton(variant: .primary, compact: true, title: "应用")
     private let statusLabel = HubTheme.makeLabel("", size: 12, color: .secondaryLabelColor)
     private var isApplying = false
@@ -822,72 +832,79 @@ final class GatewayCard: NSObject {
         super.init()
         view.translatesAutoresizingMaskIntoConstraints = false
 
-        iconBadge.view.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
         enableSwitch.controlSize = .small
         enableSwitch.translatesAutoresizingMaskIntoConstraints = false
         enableSwitch.target = self
         enableSwitch.action = #selector(switchToggled(_:))
-        urlLabel.translatesAutoresizingMaskIntoConstraints = false
-        urlField.translatesAutoresizingMaskIntoConstraints = false
-        urlField.bezelStyle = .roundedBezel
-        urlField.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-        urlField.placeholderString = "wss://your-gateway.example.com"
-        tokenLabel.translatesAutoresizingMaskIntoConstraints = false
-        tokenField.translatesAutoresizingMaskIntoConstraints = false
-        tokenField.bezelStyle = .roundedBezel
-        tokenField.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-        tokenField.placeholderString = "gateway access token"
+
+        for label in [urlLabel, tokenLabel] {
+            label.translatesAutoresizingMaskIntoConstraints = false
+            label.setContentHuggingPriority(.required, for: .horizontal)
+            label.widthAnchor.constraint(equalToConstant: 40).isActive = true
+        }
+
+        configureField(urlField, placeholder: "wss://gateway.example.com:80")
+        styleBox(urlBox)
+        urlBox.addSubview(urlField)
+        urlField.pinEdges(to: urlBox, horizontal: 10, vertical: 8)
+        urlBox.heightAnchor.constraint(equalToConstant: 34).isActive = true
+
+        configureField(tokenField, placeholder: "网关 agent token（非浏览器 token）")
+        styleBox(tokenBox)
+        tokenBox.addSubview(tokenField)
+        tokenField.pinEdges(to: tokenBox, horizontal: 10, vertical: 8)
+        tokenBox.heightAnchor.constraint(equalToConstant: 34).isActive = true
+
         applyButton.onClick = { [weak self] in self?.applyTapped() }
-        statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        view.addSubview(iconBadge.view)
-        view.addSubview(titleLabel)
-        view.addSubview(enableSwitch)
-        view.addSubview(urlLabel)
-        view.addSubview(urlField)
-        view.addSubview(tokenLabel)
-        view.addSubview(tokenField)
-        view.addSubview(applyButton)
-        view.addSubview(statusLabel)
+        let urlRow = HubTheme.makeStack([urlLabel, urlBox], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        let tokenRow = HubTheme.makeStack([tokenLabel, tokenBox, applyButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        let fieldsStack = HubTheme.makeStack([urlRow, tokenRow], orientation: .vertical, alignment: .width, spacing: 8)
+        let topRow = HubTheme.makeStack([iconBadge.view, titleLabel, HubTheme.makeSpacer(minWidth: 8), enableSwitch], orientation: .horizontal, alignment: .centerY, spacing: 12)
+        let rootStack = HubTheme.makeStack([topRow, fieldsStack, statusLabel], orientation: .vertical, alignment: .width, spacing: 12)
+        view.addSubview(rootStack)
+        rootStack.pinEdges(to: view)
 
-        NSLayoutConstraint.activate([
-            iconBadge.view.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            iconBadge.view.topAnchor.constraint(equalTo: view.topAnchor, constant: 14),
-            iconBadge.view.widthAnchor.constraint(equalToConstant: 40),
-            iconBadge.view.heightAnchor.constraint(equalToConstant: 40),
-            titleLabel.leadingAnchor.constraint(equalTo: iconBadge.view.trailingAnchor, constant: 12),
-            titleLabel.centerYAnchor.constraint(equalTo: iconBadge.view.centerYAnchor),
-            enableSwitch.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            enableSwitch.centerYAnchor.constraint(equalTo: iconBadge.view.centerYAnchor),
-            urlLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
-            urlLabel.widthAnchor.constraint(equalToConstant: 40),
-            urlLabel.centerYAnchor.constraint(equalTo: urlField.centerYAnchor),
-            urlField.leadingAnchor.constraint(equalTo: urlLabel.trailingAnchor, constant: 8),
-            urlField.topAnchor.constraint(equalTo: iconBadge.view.bottomAnchor, constant: 12),
-            urlField.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            urlField.heightAnchor.constraint(equalToConstant: 24),
-            tokenLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
-            tokenLabel.widthAnchor.constraint(equalToConstant: 40),
-            tokenLabel.centerYAnchor.constraint(equalTo: tokenField.centerYAnchor),
-            tokenField.leadingAnchor.constraint(equalTo: urlLabel.trailingAnchor, constant: 8),
-            tokenField.topAnchor.constraint(equalTo: urlField.bottomAnchor, constant: 10),
-            tokenField.trailingAnchor.constraint(equalTo: applyButton.leadingAnchor, constant: -8),
-            tokenField.heightAnchor.constraint(equalToConstant: 24),
-            applyButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            applyButton.centerYAnchor.constraint(equalTo: tokenField.centerYAnchor),
-            statusLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
-            statusLabel.topAnchor.constraint(equalTo: tokenField.bottomAnchor, constant: 10),
-            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -16),
-            statusLabel.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12),
-        ])
         let cfg = GatewayConfig.load()
         urlField.stringValue = cfg.url
         tokenField.stringValue = cfg.token
         enableSwitch.state = cfg.enabled ? NSControl.StateValue.on : .off
     }
 
-    required convenience init?(coder: NSCoder) { fatalError() }
+    private func configureField(_ field: NSTextField, placeholder: String) {
+        field.isBordered = false
+        field.focusRingType = .none
+        field.drawsBackground = false
+        field.font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .medium)
+        field.placeholderString = placeholder
+        field.lineBreakMode = .byTruncatingMiddle
+        field.translatesAutoresizingMaskIntoConstraints = false
+    }
+
+    private func styleBox(_ box: HubActionControl) {
+        box.wantsLayer = true
+        box.translatesAutoresizingMaskIntoConstraints = false
+        box.layer?.cornerRadius = 8
+        box.layer?.cornerCurve = .continuous
+        box.layer?.borderWidth = 1
+        box.focusRingCornerRadius = 8
+        box.onAppearance = { ctrl, dark, hovering in
+            guard let layer = ctrl.layer else { return }
+            if dark {
+                layer.backgroundColor = NSColor.white.withAlphaComponent(hovering ? 0.11 : 0.07).cgColor
+                layer.borderColor = NSColor.white.withAlphaComponent(hovering ? 0.22 : 0.14).cgColor
+            } else {
+                let base = NSColor.controlBackgroundColor
+                let bg = hovering ? (base.blended(withFraction: 0.05, of: .labelColor) ?? base) : base
+                layer.backgroundColor = bg.cgColor
+                layer.borderColor = NSColor.labelColor.withAlphaComponent(hovering ? 0.18 : 0.11).cgColor
+            }
+            layer.shadowColor = NSColor.black.withAlphaComponent(0.04).cgColor
+            layer.shadowRadius = 2
+            layer.shadowOffset = CGSize(width: 0, height: -1)
+            layer.shadowOpacity = 1
+        }
+    }
 
     @objc private func switchToggled(_ sender: NSSwitch) {
         onToggleEnabled?(sender.state == .on)
@@ -907,7 +924,8 @@ final class GatewayCard: NSObject {
         }
         isApplying = true
         setStatus("应用中…", error: false)
-        onApplyConfig?(url, token, enableSwitch.state == .on) { [weak self] err in
+        let enabled = enableSwitch.state == .on
+        onApplyConfig?(url, token, enabled) { [weak self] err in
             guard let self else { return }
             self.isApplying = false
             if let err {
@@ -925,21 +943,22 @@ final class GatewayCard: NSObject {
 
     func update(state: HubState, lang: AppLanguage) {
         enableSwitch.state = state.gatewayEnabled ? NSControl.StateValue.on : .off
-        if urlField.currentEditor == nil { urlField.stringValue = state.gatewayURL }
-        if tokenField.currentEditor == nil { tokenField.stringValue = state.gatewayToken }
+        if urlField.currentEditor() == nil { urlField.stringValue = state.gatewayURL }
+        if tokenField.currentEditor() == nil { tokenField.stringValue = state.gatewayToken }
+        iconBadge.configure(symbol: "antenna.radiowaves.left.and.right", tone: state.gatewayEnabled ? .accent : .muted)
+        if isApplying { return }
         if state.gatewayConnected {
-            statusLabel.stringValue = "已连接 · " + state.gatewayURL
+            statusLabel.stringValue = "已连接 · 通过网关中继访问"
             statusLabel.textColor = .systemGreen
         } else if state.gatewayEnabled {
             statusLabel.stringValue = "连接中…"
             statusLabel.textColor = .systemOrange
         } else {
-            statusLabel.stringValue = "已停用"
+            statusLabel.stringValue = "已停用 · 仅限局域网直连"
             statusLabel.textColor = .secondaryLabelColor
         }
     }
 }
-
 
 // MARK: - Gateway Editor Popover
 

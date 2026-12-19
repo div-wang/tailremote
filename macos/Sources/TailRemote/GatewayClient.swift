@@ -51,6 +51,7 @@ actor GatewayClient {
         defer { running = false }
         var backoffNs: UInt64 = 1_000_000_000
         while true {
+            if stopped { return }
             let started = Date()
             do {
                 try await connectOnce()
@@ -60,6 +61,7 @@ actor GatewayClient {
             let lived = Date().timeIntervalSince(started)
             if lived > 60 { backoffNs = 1_000_000_000 }
             try? await Task.sleep(nanoseconds: backoffNs)
+            if stopped { return }
             backoffNs = min(backoffNs * 2, 30_000_000_000)
         }
     }

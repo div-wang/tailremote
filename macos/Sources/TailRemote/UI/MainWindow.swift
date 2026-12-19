@@ -156,7 +156,7 @@ final class HubViewController: NSViewController {
         cardDivider.translatesAutoresizingMaskIntoConstraints = false
         let dividerLine = HubTheme.makeDivider(alpha: 0.45, leadingInset: 16)
         cardDivider.addSubview(dividerLine)
-        dividerLine.pinEdges(to: cardDivider, horizontal: 0, vertical: 10)
+        dividerLine.pinEdges(to: cardDivider, horizontal: 0, vertical: 12)
         let shareCardContent = HubTheme.makeStack([tailscaleCard.view, directCard.view, cardDivider, gatewayCard.view], orientation: .vertical, alignment: .width, spacing: 0)
         shareCard.addSubview(shareCardContent)
         shareCardContent.pinEdges(to: shareCard, inset: 16)
